@@ -244,6 +244,35 @@ struct MhDiagrammAbschnitt: View {
 
 // MARK: - Gemeinsame Teile der Zeichnungen
 
+// Fläche des Diagramms ohne Achsen, im Koordinatensystem von `geo`.
+//
+// Swift Charts hat `plotAreaFrame` mit iOS 17 durch `plotFrame` ersetzt. Der
+// alte Name wird nur noch unter iOS 16 gebraucht. Der Umweg über das Protokoll
+// hält die Warnung „deprecated“ aus Apps heraus, die erst ab iOS 17 laufen:
+// Dort gilt die Funktion selbst als veraltet, und der Aufruf über das
+// Protokoll meldet das nicht.
+@MainActor
+private protocol MhPlotflaecheAlt {
+  func flaeche(_ proxy: ChartProxy, in geo: GeometryProxy) -> CGRect
+}
+
+@MainActor
+private struct MhPlotflaecheIOS16: MhPlotflaecheAlt {
+  @available(iOS, deprecated: 17.0, message: "Nur für iOS 16, ab iOS 17 plotFrame.")
+  func flaeche(_ proxy: ChartProxy, in geo: GeometryProxy) -> CGRect {
+    geo[proxy.plotAreaFrame]
+  }
+}
+
+@MainActor
+private func mhPlotflaeche(_ proxy: ChartProxy, in geo: GeometryProxy) -> CGRect {
+  if #available(iOS 17.0, *) {
+    return proxy.plotFrame.map { geo[$0] } ?? .zero
+  }
+  let alt: MhPlotflaecheAlt = MhPlotflaecheIOS16()
+  return alt.flaeche(proxy, in: geo)
+}
+
 private enum MhDiagrammStil {
   /// Achsentext: 11 pt, wächst mit Dynamic Type.
   static let achse = Font.custom(MhSchrift.regular, size: 11, relativeTo: .caption2)
@@ -475,7 +504,7 @@ struct MhBuendelDiagramm: View {
     .chartLegend(.hidden)
     .chartOverlay { proxy in
       GeometryReader { geo in
-        let plot = geo[proxy.plotAreaFrame]
+        let plot = mhPlotflaeche(proxy, in: geo)
         ZStack(alignment: .topLeading) {
           Rectangle()
             .fill(Color.clear)
@@ -793,7 +822,7 @@ struct MhZeitDiagramm: View {
     .chartLegend(.hidden)
     .chartOverlay { proxy in
       GeometryReader { geo in
-        let plot = geo[proxy.plotAreaFrame]
+        let plot = mhPlotflaeche(proxy, in: geo)
         ZStack(alignment: .topLeading) {
           Rectangle()
             .fill(Color.clear)
