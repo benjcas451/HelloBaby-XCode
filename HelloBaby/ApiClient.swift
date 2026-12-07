@@ -86,6 +86,28 @@ final class ApiClient: NSObject, @unchecked Sendable {
       randomDate: json["random_date"] as? String)
   }
 
+  /// Fertig gerechnete Antwort für den Reiter „Verlauf“ als Rohdaten nach dem
+  /// Verlauf-Vertrag (`stats.php?verlauf=6m|1j|alles&diary=…`), mit demselben
+  /// Schutz wie alle anderen Aufrufe. Die App rechnet hier nichts selbst; die
+  /// lokale Ablage hat deshalb keinen Verlauf.
+  ///
+  /// Bewusst am Zwischenspeicher von `senden` vorbei: Ohne Verbindung soll der
+  /// Fehler ankommen, damit die Ansicht ihren eigenen letzten Stand mit
+  /// „Stand: …“ zeigt, statt eine alte Antwort als frisch auszugeben.
+  func getVerlauf(zeitraum: String, diary: String) async throws -> Data {
+    if isLocal { throw ServiceError(message: "Die lokale Ablage liefert keinen Verlauf.") }
+    var request = URLRequest(
+      url: try urlFuer(pfad: "stats.php", query: ["verlauf": zeitraum, "diary": diary]))
+    request.httpMethod = "GET"
+    auth(&request)
+    let (data, response) = try await aktuelleSession().data(for: request)
+    // Prüft Cloudflare-Abweisung, Status und dass JSON ankam; gelesen wird
+    // die Antwort erst vom Baustein (`VerlaufLeser`).
+    _ = try Self.pruefen(data: data, response: response)
+    OfflineStatus.shared.melde(grund: nil)
+    return data
+  }
+
   /// Zufälliges Datum, das `excludeDate` möglichst vermeidet (bis zu 5
   /// Versuche; gibt es nur einen Tag, ist die Wiederholung erlaubt).
   func getRandomDate(diary: String, excludeDate: String?) async throws -> String? {

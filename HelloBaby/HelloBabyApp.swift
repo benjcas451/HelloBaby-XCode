@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Navigationsziele der App. Tag, Monat, Favoriten und Galerie sind Reiter
-/// der Hauptansicht (`HomeView`) und keine eigenen Ziele.
+/// Navigationsziele der App. Tag, Monat, Favoriten, Galerie und Verlauf sind
+/// Reiter der Hauptansicht (`HomeView`) und keine eigenen Ziele.
 enum Ziel: Hashable {
   case create(initialDate: String?)
   case gallery(folder: String)

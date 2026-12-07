@@ -4,7 +4,8 @@ name: Tests
 # läuft er wirklich: StueckUploadTests lädt Medien über den ApiClient in
 # Stücken zu einem nachgestellten Server (ci/upload_attrappe.py) hoch –
 # samt verlorener Antworten, Server ohne das Verfahren und fehlender
-# Verbindung.
+# Verbindung. HelloBabyVerlaufTests holt auf demselben Weg den Verlauf ab;
+# MhVerlaufTests prüft den Guide-Baustein der Ansicht „Verlauf“.
 on:
   push:
     branches: [main, "claude/**"]
@@ -79,10 +80,18 @@ jobs:
             || true
           grep -q "\*\* TEST SUCCEEDED \*\*" xcodebuild.log
           # Übersprungene Tests wären ein stiller Ausfall der Attrappe.
-          if grep -iE "Test case .*StueckUploadTests.* skipped" xcodebuild.log; then
-            echo "::error::StueckUploadTests wurden übersprungen"
+          if grep -iE "Test case .*(StueckUploadTests|HelloBabyVerlaufTests).* skipped" xcodebuild.log; then
+            echo "::error::Tests gegen die Attrappe wurden übersprungen"
             exit 1
           fi
+          # Die Tests der Ansicht „Verlauf“ müssen wirklich gelaufen sein –
+          # sonst fiele nicht auf, wenn sie aus dem Target fallen.
+          for suite in MhVerlaufTests HelloBabyVerlaufTests; do
+            if ! grep -q "Test Suite '$suite' passed" xcodebuild.log; then
+              echo "::error::$suite ist nicht gelaufen"
+              exit 1
+            fi
+          done
 
       # xcodebuild nennt bei einem Fehlschlag nur den Namen des Tests; die
       # Meldung der gescheiterten Prüfung steht im Ergebnis-Bundle.
