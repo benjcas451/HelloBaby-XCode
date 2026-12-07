@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Reiter der Hauptansicht – wie im Web-HelloBaby.
 enum Reiter: Int, CaseIterable {
-  case start, tag, monat, favoriten, galerie
+  case start, tag, monat, favoriten, galerie, verlauf
 
   var titel: String {
     switch self {
@@ -11,6 +11,7 @@ enum Reiter: Int, CaseIterable {
     case .monat: return "Monat"
     case .favoriten: return "Favoriten"
     case .galerie: return "Galerie"
+    case .verlauf: return "Verlauf"
     }
   }
 }
@@ -18,7 +19,7 @@ enum Reiter: Int, CaseIterable {
 /// Hauptansicht wie im Web-HelloBaby: Kopf „Hello <Name>!“ mit der einen
 /// Hauptaktion „+ Eintrag“ und den Einstellungen als Symbol,
 /// Tagebuch-Wahl als Segmentschalter, darunter die Reiter Start, Tag, Monat,
-/// Favoriten und Galerie.
+/// Favoriten, Galerie und Verlauf.
 struct HomeView: View {
 
   @Binding var pfad: [Ziel]
@@ -28,6 +29,8 @@ struct HomeView: View {
   /// Tag im Reiter „Tag“; bleibt beim Wechsel der Reiter erhalten.
   @State private var tagDatum = Date()
   @State private var letzterZufall: String?
+  /// Zeitraum im Reiter „Verlauf“; bleibt beim Wechsel der Reiter erhalten.
+  @State private var verlaufZeitraum = VerlaufModell.standard
   /// Zählt jedes Neuladen; 0 heißt: die Warteschlange wurde noch nicht
   /// abgearbeitet, die Reiter laden noch nicht.
   @State private var ladeZaehler = 0
@@ -165,6 +168,10 @@ struct HomeView: View {
     case .galerie:
       ImageFeedView(
         diary: diary, schluessel: schluessel, onNeuLaden: { await aktualisieren() })
+    case .verlauf:
+      VerlaufInhalt(
+        diary: diary, schluessel: schluessel, zeitraum: $verlaufZeitraum,
+        onNeuLaden: { await aktualisieren() })
     }
   }
 

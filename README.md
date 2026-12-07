@@ -6,15 +6,16 @@ komplett lokal oder gegen eine eigene Server-API.
 
 - **Sprache/UI:** Swift, SwiftUI mit dem Familien-Designsystem „Minze & Honig 2.0“ (Schrift Figtree, eigene Liniensymbole)
 - **Bundle-ID:** `ch.tschir.HelloBaby` (identisch zur Flutter-App → Installation ist ein Update)
-- **Version:** 3.4.1, `CURRENT_PROJECT_VERSION` lokal 106, in CI `100 + run_number`
+- **Version:** 3.5.0, `CURRENT_PROJECT_VERSION` lokal 107, in CI `100 + run_number`
 - **Deployment-Target:** iOS 17
 
 ## Funktionsumfang
 
 - Zwei Tagebücher (Schwangerschaft/Entwicklung) mit dynamischen Feldern
-- Hauptansicht wie im Web: Reiter Start, Tag, Monat, Favoriten, Galerie;
-  Start zeigt die letzten Einträge und „Stöbern“ (zufälliger Tag, alle Bilder,
-  Favoriten, Papierkorb)
+- Hauptansicht wie im Web: Reiter Start, Tag, Monat, Favoriten, Galerie,
+  Verlauf; Start zeigt die letzten Einträge und „Stöbern“ (zufälliger Tag,
+  alle Bilder, Favoriten, Papierkorb)
+- Verlauf: Messwerte des Tagebuchs als Kurven über 6 Monate, 1 Jahr oder alles
 - Eintrag erstellen mit Fotos/Videos (Fotomediathek, Kamera), Upload-Fortschritt
 - Datenquellen: lokal (SQLite + Medienordner) oder Server-API
   (API-Key, mTLS-Client-Zertifikat oder Cloudflare Service Token;
@@ -39,6 +40,9 @@ Blätter für Datumswahl und Erklärungen, Ziehen zum Aktualisieren.
   Segmente beim Start an.
 - `MhBausteine.swift`: gemeinsame Bausteine (Kopf, Button-Stile, Segmente,
   Reiter, Auswahl, Karte, Listenzeile, Marke, Hinweis, Leerzustand, Feld).
+- `MhVerlauf.swift`, `MhDiagramm.swift`: Bausteine der Ansicht „Verlauf“
+  (Modell des Verlauf-Vertrags, Leser, Maße, Speicher, Lader; Zeichnung mit
+  Swift Charts), unverändert aus dem Guide-Bausatz – siehe „Ansicht ‚Verlauf‘“.
 - `Bausteine.swift`: App-eigene Teile (Datumsformate, Toast „Eintrag
   gespeichert“, Blätterzeile, Feldrahmen, Zustands-Ansichten).
 - `Fonts/Figtree-*.ttf`: Figtree 400/500/600, eingetragen unter `UIAppFonts`
@@ -55,7 +59,10 @@ als Artefakt `bildschirmfotos` ab. Die Daten dafür sind erfunden: Mit dem
 Launch-Argument `-MhBildschirmfotos 1` legt `Bildschirmfotodaten.swift` im
 lokalen Modus und nur bei leerer Datenbank ein paar Einträge mit erzeugten
 Bildern an; Name im Titel und Personen kommen als Launch-Argumente und werden
-nicht gespeichert.
+nicht gespeichert. Der Reiter „Verlauf“ zeigt dabei die mitgelieferten
+Beispielantworten; weitere Zustände (leer, anderes Format, Stand ohne
+Verbindung, Fehler) reicht der UI-Test als erfundene Antworten über die
+Umgebung herein (`MH_VERLAUF_…`, nur im Debug-Build).
 
 ## Datenübernahme von der Flutter-App
 
@@ -83,6 +90,7 @@ passendem HTTP-Status.
 | Endpunkt | Zweck |
 |---|---|
 | `GET /api/stats.php?diary=<id>` | erster/letzter Eintrag, zufälliges Datum |
+| `GET /api/stats.php?verlauf=6m\|1j\|alles&diary=<id>` | fertig gerechnete Antwort für den Reiter „Verlauf“ (Verlauf-Vertrag Version 1): Kennzahlen und je Messfeld eine zeitgetreue Kurve |
 | `GET /api/entries.php?date=YYYY-MM-DD&diary=<id>` | Einträge eines Tages (ebenso `?year=&month=`, `?favorites=1`, `?images=1`) |
 | `POST /api/entries.php?upload=init` | Medium anmelden (`name`, `size`) → `upload_id`, `chunk_size` |
 | `POST /api/entries.php?upload=chunk&id=…&offset=…` | ein Stück als Roh-Body (`application/octet-stream`) |
@@ -160,7 +168,12 @@ nichts auf) für beide Tagebücher zugleich, mit „Wiederherstellen“ und
 Inhalt und Reihenfolge der Stücke, Fortsetzen nach verlorener Antwort,
 Rückfall bei einem Server ohne das Verfahren und der Weg in die
 Warteschlange. `PapierkorbTests.swift` prüft auf demselben Weg Auflisten,
-Wiederherstellen und endgültiges Löschen. Der Workflow `tests.yml` lässt das bei jedem Push auf `main`
+Wiederherstellen und endgültiges Löschen. `HelloBabyVerlaufTests.swift` prüft
+den Abruf für den Reiter „Verlauf“ (Adresse, Kopfzeilen, Absage des Servers,
+fehlende Verbindung mit eigenem letzten Stand, Server ohne Verlauf) sowie
+Schlüssel und Beispielantworten; `MhVerlaufTests.swift` sind die Tests des
+Guide-Bausteins (Einlesen des Vertrags, Maße, Speicher, Lader). Der Workflow
+`tests.yml` lässt das bei jedem Push auf `main`
 und `claude/**` im iOS-Simulator laufen. Lokal vorher
 `python3 ci/upload_attrappe.py 18765` starten — ohne ihn werden die Tests
 übersprungen — und für den Testlauf `NSAllowsLocalNetworking` in
@@ -188,6 +201,46 @@ folgt dem, sodass eine HTML-Seite mit Status 200 ankommt. `ApiClient` und
 `cloudflareaccess.com`) bzw. an einem 403 mit `cf-ray`-Header und melden es
 als Token-Problem.
 
+## Ansicht „Verlauf“ (Diagramme)
+
+Der sechste Reiter zeigt die Messwerte des gewählten Tagebuchs als Kurven
+(Entwicklung: Gewicht, Größe, Kopfumfang; Schwangerschaft: Gewicht,
+Bauchumfang) über 6 Monate, 1 Jahr (Standard) oder alles, darüber die
+Kennzahlen „… zuletzt“. Antippen eines Messpunkts zeigt Datum und Wert, „Werte
+als Tabelle“ nennt alle.
+
+**Der Server rechnet, die App zeichnet nur.** Sie holt
+`GET <Basis>/api/stats.php?verlauf=6m|1j|alles&diary=<id>` (Schutz wie bei
+allen anderen Aufrufen) und zeichnet, was im JSON steht – in der Reihenfolge
+des Servers, mit dessen Titeln, Namen, Einheiten und Farbrollen (`data-1` …
+`data-6`). Format: „Verlauf-Vertrag“, Version 1 (im Design-Guide,
+`docs/verlauf-vertrag.md`). In der App gibt es keine Bündelung, keine
+Durchschnitte und keine Zeitzonenlogik; nur die Achsenskala entsteht in der
+Oberfläche. Kommt später ein Diagramm dazu, ändert sich nur der Server. Eine
+unbekannte Diagrammart wird übersprungen; bei einer anderen Vertragsversion
+steht ein Hinweis, dass die App ein Update braucht.
+
+| Betrieb | Was zu sehen ist |
+|---|---|
+| Server erreichbar | die frische Antwort; sie wird je Zugang, Tagebuch und Zeitraum im Caches-Ordner abgelegt |
+| ohne Verbindung | die zuletzt geladene Antwort mit „Stand: … · ohne Verbindung“; wurde die Auswahl nie geladen, ein Satz und „Erneut versuchen“ |
+| Server lehnt ab (400, 401 …) | die Fehlermeldung, kein alter Stand |
+| lokaler Modus (SQLite) | eine fest mitgelieferte, erfundene Beispielantwort des Tagebuchs (`Beispiele/hellobaby-<tagebuch>-<zeitraum>.json`), als „Beispieldaten“ gekennzeichnet – bewusst keine zweite Rechenlogik in der App; die eigenen lokalen Einträge erscheinen im Verlauf nicht |
+
+- `ApiClient.getVerlauf` liefert die Rohantwort und geht **am allgemeinen
+  Zwischenspeicher für lesende Anfragen vorbei** (siehe „Offline-Betrieb“):
+  Sonst käme ohne Verbindung eine alte Antwort als frisch zurück, und
+  „Stand: …“ erschiene nie.
+- `VerlaufModell.swift`: woher die Antwort kommt (Server, eigener letzter
+  Stand oder Beispiel) und der Schlüssel des Stands – Tagebuch, Zeitraum und
+  Zugang (Modus + Server-URL), damit nach einem Serverwechsel nie ein fremder
+  Stand erscheint.
+- `VerlaufInhalt.swift`: der Reiter. Er lädt neu, wenn Tagebuch oder Zeitraum
+  wechseln, beim Öffnen, nach der Rückkehr aus „Eintrag“, aus dem Hintergrund
+  und sobald die Verbindung zurückkommt.
+- `MhVerlauf.swift` und `MhDiagramm.swift` kommen unverändert aus dem
+  Guide-Bausatz (`native/ios`) und enthalten nichts HelloBaby-Spezifisches.
+
 ## Offline-Betrieb
 
 Bricht die Verbindung weg, bleibt die App benutzbar. Die Logik sitzt im
@@ -199,7 +252,8 @@ Umhüllen) und greift nur in den Server-Modi.
 sortierten Parametern. Scheitert eine Abfrage an einem Netzwerkfehler, kommt
 die Antwort von dort. Damit funktionieren Tagesansicht, Monatsansicht,
 Favoriten, Galerie und Statistik gleichermassen, ohne je eine eigene
-Zwischenspeicher-Logik zu brauchen.
+Zwischenspeicher-Logik zu brauchen. Einzige Ausnahme ist der Reiter „Verlauf“:
+Er hält seinen letzten Stand selbst und zeigt ihn mit Zeitpunkt (siehe oben).
 
 **Schreiben:** Anlegen, Löschen und das Umschalten eines Favoriten gehen in
 eine Warteschlange, wenn sie den Server nachweislich nie erreicht haben (kein
@@ -332,7 +386,7 @@ Der Code ist unter `SWIFT_STRICT_CONCURRENCY=complete` warnungsfrei.
 - `.github/workflows/screenshots.yml` (Push auf `claude/**`, manuell):
   Bildschirmfotos, siehe „Gestaltung“.
 - `.github/workflows/build-ipa.yml` (manuell): unsignierte IPA als
-  GitHub-Release (`v3.4.1-<run>`), zum Sideloading.
+  GitHub-Release (`v3.5.0-<run>`), zum Sideloading.
 - `.github/workflows/upload-app-store.yml` (manuell): signierte IPA nach
   App Store Connect / TestFlight. Benötigt das GitHub Environment
   `app-store` mit denselben sechs Secrets wie im früheren Flutter-Repo:

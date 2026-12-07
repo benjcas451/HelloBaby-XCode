@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Nachgestellter HelloBaby-Server fuer die Unit-Tests (StueckUploadTests,
-PapierkorbTests).
+PapierkorbTests, HelloBabyVerlaufTests).
 
 Verhaelt sich an `/<szenario>/api/entries.php` wie der echte Server beim
 Hochladen in Stuecken: Stuecke nur am passenden Offset, sonst 409 mit dem
@@ -13,8 +13,14 @@ die Stoerung:
   abriss   die Antwort auf das zweite Stueck und auf das erste Anlegen des
            Eintrags geht verloren (Verbindung wird ohne Antwort geschlossen)
   haengt   Stuecke kommen nie durch
-  alt      Server ohne Stuecke und ohne Papierkorb: kennt nur multipart mit
-           images[]
+  alt      Server ohne Stuecke, ohne Papierkorb und ohne Verlauf: kennt nur
+           multipart mit images[]
+  funkloch nur die erste Verlauf-Abfrage wird beantwortet, bei jeder weiteren
+           reisst die Verbindung ohne Antwort ab
+
+`/<szenario>/api/stats.php?verlauf=6m|1j|alles&diary=...` liefert die erfundene
+Beispielantwort aus `HelloBaby/Beispiele/` unveraendert (Verlauf-Vertrag),
+bei unbekanntem Zeitraum 400.
 
 Aufruf:  python3 ci/upload_attrappe.py 18765
 Der Zustand laesst sich ueber GET /<szenario>/zustand abfragen und ueber
@@ -22,6 +28,7 @@ POST /zuruecksetzen leeren. Nur fuer Tests - bindet an 127.0.0.1.
 """
 import hashlib
 import json
+import os
 import socket
 import sys
 import threading
@@ -30,13 +37,17 @@ from urllib.parse import parse_qs, urlsplit
 
 STUECK = 512 * 1024
 VIDEO = (".mov", ".mp4", ".m4v", ".webm")
+BEISPIELE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "HelloBaby", "Beispiele")
+ZEITRAEUME = ("6m", "1j", "alles")
+TAGEBUECHER = ("schwangerschaft", "entwicklung")
 
 sperre = threading.Lock()
 szenarien = {}
 
 
 def zustand(name):
-    return szenarien.setdefault(name, {"uploads": {}, "eintraege": [], "papierkorb": [], "abrisse": 0, "abgelehnt": 0})
+    return szenarien.setdefault(name, {"uploads": {}, "eintraege": [], "papierkorb": [], "abrisse": 0, "abgelehnt": 0,
+                                       "verlauf": []})
 
 
 class Anfrage(BaseHTTPRequestHandler):
@@ -47,6 +58,13 @@ class Anfrage(BaseHTTPRequestHandler):
 
     def antworte(self, code, daten):
         roh = json.dumps(daten).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(roh)))
+        self.end_headers()
+        self.wfile.write(roh)
+
+    def antworte_roh(self, code, roh):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(roh)))
@@ -96,6 +114,8 @@ class Anfrage(BaseHTTPRequestHandler):
                 return self.antworte(200, self.bericht(zustand(teile[0])))
             if len(teile) == 3 and teile[1:] == ["api", "entries.php"]:
                 return self.eintraege(teile[0], zustand(teile[0]), query, koerper)
+            if len(teile) == 3 and teile[1:] == ["api", "stats.php"] and self.command == "GET":
+                return self.statistik(teile[0], zustand(teile[0]), query)
             return self.antworte(404, {"error": "unbekannt"})
 
     def bericht(self, z):
@@ -110,7 +130,25 @@ class Anfrage(BaseHTTPRequestHandler):
             "papierkorb": [k["kennung"] for k in z["papierkorb"]],
             "abrisse": z["abrisse"],
             "abgelehnt": z["abgelehnt"],
+            "verlauf": z["verlauf"],
         }
+
+    def statistik(self, szenario, z, query):
+        """stats.php: mit ?verlauf=... die Antwort fuer den Reiter "Verlauf"."""
+        diary = query.get("diary", "")
+        if "verlauf" not in query or szenario == "alt":
+            # Ein Server ohne Verlauf uebergeht den Parameter und antwortet wie immer.
+            return self.antworte(200, {"first": "03.02.2031", "last": "03.02.2031", "random_date": "2031-02-03"})
+        zeitraum = query["verlauf"]
+        z["verlauf"].append({"zeitraum": zeitraum, "diary": diary,
+                             "api_key": self.headers.get("X-API-Key"),
+                             "service_token": self.headers.get("CF-Access-Client-Id")})
+        if zeitraum not in ZEITRAEUME or diary not in TAGEBUECHER:
+            return self.antworte(400, {"error": "Unbekannter Zeitraum", "erlaubt": list(ZEITRAEUME)})
+        if szenario == "funkloch" and len(z["verlauf"]) > 1:
+            return self.reisse_ab(z)
+        with open(os.path.join(BEISPIELE, "hellobaby-%s-%s.json" % (diary, zeitraum)), "rb") as datei:
+            return self.antworte_roh(200, datei.read())
 
     def eintraege(self, szenario, z, query, koerper):
         aktion = query.get("upload")
