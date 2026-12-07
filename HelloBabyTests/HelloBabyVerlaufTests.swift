@@ -246,7 +246,10 @@ final class HelloBabyVerlaufTests: AttrappeTestCase {
     let kurz = await VerlaufModell.lade(diary: "entwicklung", zeitraum: "6m", speicher: speicher)
     XCTAssertEqual(kurz, .fehler(VerlaufLader.ohneVerbindung))
 
+    // Jeder der fünf Abrufe ging an den Server. Mehr dürfen es sein: Reißt
+    // eine wiederverwendete Verbindung ab, versucht URLSession es von selbst
+    // noch einmal.
     let anfragen = try await verlaufAnfragen("funkloch")
-    XCTAssertEqual(anfragen.count, 5, "jeder Abruf ging an den Server")
+    XCTAssertGreaterThanOrEqual(anfragen.count, 5)
   }
 }

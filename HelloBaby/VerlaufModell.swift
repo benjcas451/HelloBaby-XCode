@@ -30,9 +30,10 @@ enum VerlaufModell {
     "hellobaby/\(diary)/\(zeitraum)/\(modus.rawValue)|\(serverBase)"
   }
 
-  /// Lädt den Verlauf des Tagebuchs für den Zeitraum.
+  /// Lädt den Verlauf des Tagebuchs für den Zeitraum. `speicher` geben nur
+  /// die Tests vor; sonst liegt der letzte Stand im Caches-Ordner.
   static func lade(
-    diary: String, zeitraum: String, speicher: VerlaufSpeicher = VerlaufSpeicher()
+    diary: String, zeitraum: String, speicher: VerlaufSpeicher? = nil
   ) async -> VerlaufZustand {
     #if DEBUG
       // Nur im Bildschirmfoto-Lauf (Launch-Argument), sonst ohne Wirkung.
@@ -45,7 +46,7 @@ enum VerlaufModell {
     return await VerlaufLader.lade(
       schluessel: schluessel(
         modus: modus, serverBase: AppSettings.serverBase, diary: diary, zeitraum: zeitraum),
-      speicher: speicher,
+      speicher: speicher ?? VerlaufSpeicher(),
       istNetzfehler: { Netzfehler.aus($0) != nil },
       abruf: { try await ApiClient.shared.getVerlauf(zeitraum: zeitraum, diary: diary) })
   }

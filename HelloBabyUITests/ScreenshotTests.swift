@@ -81,7 +81,7 @@ final class ScreenshotTests: XCTestCase {
       foto(app, "1\(nummer)-verlauf-entwicklung-\(name)-1")
       // Den Standard-Zeitraum ganz durchblättern; große Schrift macht die
       // Seite länger.
-      let weitere = name == "1j" ? (grosseSchrift ? 5 : 2) : (grosseSchrift ? 2 : 1)
+      let weitere = name == "1j" ? (grosseSchrift ? 3 : 2) : (grosseSchrift ? 2 : 1)
       for seite in 2...(weitere + 1) {
         blaettere(app)
         foto(app, "1\(nummer)-verlauf-entwicklung-\(name)-\(seite)")
@@ -197,7 +197,9 @@ final class ScreenshotTests: XCTestCase {
   @MainActor
   private func holeInsBild(_ element: XCUIElement, in app: XCUIApplication) {
     let fenster = app.windows.firstMatch.frame
-    let kopfEnde = app.buttons["Verlauf"].firstMatch.frame.maxY + 8
+    // Etwas Luft unter der Reiterleiste, damit auch der Titel des Diagramms
+    // und der Hinweis an dessen oberem Rand zu sehen sind.
+    let kopfEnde = app.buttons["Verlauf"].firstMatch.frame.maxY + 44
     for _ in 0..<10 {
       let rahmen = element.frame
       let zuTief = rahmen.maxY > fenster.maxY - 60
