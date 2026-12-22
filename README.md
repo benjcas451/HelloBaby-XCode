@@ -6,7 +6,7 @@ komplett lokal oder gegen eine eigene Server-API.
 
 - **Sprache/UI:** Swift, SwiftUI mit dem Familien-Designsystem „Minze & Honig 2.0“ (Schrift Figtree, eigene Liniensymbole)
 - **Bundle-ID:** `ch.tschir.HelloBaby` (identisch zur Flutter-App → Installation ist ein Update)
-- **Version:** 3.5.1, `CURRENT_PROJECT_VERSION` lokal 108, in CI `100 + run_number`
+- **Version:** 3.5.2, `CURRENT_PROJECT_VERSION` lokal 109, in CI `100 + run_number`
 - **Deployment-Target:** iOS 17
 
 ## Funktionsumfang
@@ -84,24 +84,28 @@ Beim ersten Start werden vorhandene Flutter-Daten übernommen:
 ## REST-API & Datenmodell
 
 Basis-URL konfiguriert der Nutzer in den Einstellungen; die Endpunkte liegen
-darunter im Pfad `/api`. Alle Antworten JSON, Fehler als `{"error": "…"}` mit
-passendem HTTP-Status.
+darunter im Pfad `/api`.
+Antworten sind JSON, Fehler kommen als `{"error": "…"}` mit passendem HTTP-Status. Ausnahme: `thumb.php`,
+`media.php` und die Papierkorb-Vorschau liefern Dateien, ihre Fehler kommen als kurzer Text.
 
 | Endpunkt | Zweck |
 |---|---|
-| `GET /api/stats.php?diary=<id>` | erster/letzter Eintrag, zufälliges Datum |
+| `GET /api/stats.php?diary=<id>` | erster/letzter Eintrag und zufälliges Datum: `{"first": "24.03.2026", "last": "10.06.2026", "random_date": "2026-05-02"}`; optional `&exclude_date=YYYY-MM-DD` (sendet nur die Android-App) |
 | `GET /api/stats.php?verlauf=6m\|1j\|alles&diary=<id>` | fertig gerechnete Antwort für den Reiter „Verlauf“ (Verlauf-Vertrag Version 1): Kennzahlen und je Messfeld eine zeitgetreue Kurve |
 | `GET /api/entries.php?date=YYYY-MM-DD&diary=<id>` | Einträge eines Tages (ebenso `?year=&month=`, `?favorites=1`, `?images=1`) |
 | `POST /api/entries.php?upload=init` | Medium anmelden (`name`, `size`) → `upload_id`, `chunk_size` |
 | `POST /api/entries.php?upload=chunk&id=…&offset=…` | ein Stück als Roh-Body (`application/octet-stream`) |
 | `GET /api/entries.php?upload=status&id=…` | Stand eines Uploads: `received`, `complete`, `bereit` |
-| `POST /api/entries.php` | Eintrag anlegen: Felder je Tagebuch + `kalender_datum`, `von_name`, `diary`, Medien als `uploads[]` (Kennungen der fertigen Uploads) |
+| `POST /api/entries.php` | Eintrag anlegen: Felder je Tagebuch + `kalender_datum`, `von_name`, `diary`, Medien als `uploads[]` (Kennungen der fertigen Uploads); Antwort `{"success": true, "id": 42}` |
 | `DELETE /api/entries.php?id=<id>&diary=<id>` | Eintrag löschen – der Server legt ihn samt Medien 30 Tage in den Papierkorb |
 | `GET /api/entries.php?papierkorb=liste` | Papierkorb: gelöschte Einträge beider Tagebücher |
 | `POST /api/entries.php?papierkorb=wiederherstellen` | Eintrag samt Medien zurückholen (`kennung`) |
 | `POST /api/entries.php?papierkorb=loeschen` | Eintrag endgültig entfernen (`kennung`) |
 | `POST /api/favorite.php` | Favorit umschalten, Body `{"id":…, "diary":"…"}` |
 | `GET /api/gallery.php?folder=uploads/<ordner>` | Dateien einer Galerie |
+| `GET /api/entries.php?papierkorb=vorschau&kennung=…&datei=…&w=400` | Vorschaubild (JPEG) einer Datei im Papierkorb |
+| `GET /api/thumb.php?file=uploads/<ordner>/<datei>&w=400` | Vorschaubild bzw. Video-Standbild als JPEG |
+| `GET /api/media.php?file=uploads/<ordner>/<datei>` | die Datei selbst; `&download=1` liefert sie als Download |
 
 Vorschaubilder und Video-Poster liefert `/api/thumb.php`, die Medien selbst
 `/api/media.php?file=…` (`&download=1` erzwingt den Download).
@@ -135,8 +139,8 @@ zurück. Die App wiederholt sie deshalb bei einem Verbindungsfehler selbst.
 
 Kennt der Server das Verfahren nicht (älterer Stand), fällt die App auf die
 eine multipart-Anfrage mit `images[]` zurück (`ladeHochKlassisch`). Erkennbar
-ist das an der Antwort auf die erste Anmeldung: `400` ohne das Feld
-`upload_fehler`, das der neue Server jeder Ablehnung mitgibt.
+ist das an der Antwort auf die erste Anmeldung: `400`, `404` oder `405` ohne
+das Feld `upload_fehler`, das der neue Server jeder Ablehnung mitgibt.
 
 ### Papierkorb (seit 3.3.0)
 
@@ -201,6 +205,62 @@ folgt dem, sodass eine HTML-Seite mit Status 200 ankommt. `ApiClient` und
 `cloudflareaccess.com`) bzw. an einem 403 mit `cf-ray`-Header und melden es
 als Token-Problem.
 
+### Eigenen Server einrichten
+
+Die Server-Seite gehört nicht zu diesem Repo. Ein HelloBaby-Server ist deutlich aufwendiger als der eines
+einfachen Trackers: Er speichert Fotos und Videos, erzeugt Vorschaubilder und nimmt große Dateien in Stücken
+an. Gebraucht werden HTTPS, PHP, MariaDB/MySQL, Speicherplatz für die Medien und ein Programm für
+Vorschaubilder (der Server der Entwickler nutzt ffmpeg).
+
+- **Tabellen:** eine je Tagebuch mit den Spalten `id` (zählt automatisch hoch), `kalender_datum`, `bilder`
+  (Medienordner, z. B. `uploads/20260610_143000_ab12cd`, leer ohne Medien), `von_name`, `favorit` (0/1,
+  Vorgabe 0) und `created_at` (setzt die Datenbank). Dazu die Felder des Tagebuchs als Text –
+  Schwangerschaft: `gewicht`, `bauchumfang`, `empfinden`, `gelueste`, `sonstiges`; Entwicklung: `gewicht`,
+  `groesse`, `kopfumfang`, `notiz`, `sonstiges`.
+
+  Für MariaDB oder MySQL legen diese Befehle die beiden Tabellen an (`bdata` = Schwangerschaft,
+  `edata` = Entwicklung; die Namen sind frei wählbar):
+
+  ```sql
+  CREATE TABLE bdata (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    kalender_datum DATE NOT NULL,
+    von_name TEXT NOT NULL,
+    bilder TEXT NOT NULL,
+    favorit TINYINT(1) NOT NULL DEFAULT 0,
+    gewicht TEXT NOT NULL,
+    bauchumfang TEXT NOT NULL,
+    empfinden TEXT NOT NULL,
+    gelueste TEXT NOT NULL,
+    sonstiges TEXT NULL
+  ) CHARACTER SET utf8mb4;
+
+  CREATE TABLE edata (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    kalender_datum DATE NOT NULL,
+    von_name TEXT NOT NULL,
+    bilder TEXT NOT NULL,
+    favorit TINYINT(1) NOT NULL DEFAULT 0,
+    gewicht TEXT NOT NULL,
+    groesse TEXT NOT NULL,
+    kopfumfang TEXT NOT NULL,
+    notiz TEXT NOT NULL,
+    sonstiges TEXT NULL
+  ) CHARACTER SET utf8mb4;
+  ```
+
+- **Ordner:** `uploads/<ordner>/` je Eintrag mit Medien. Die App ruft Dateien nur über `media.php` und
+  `thumb.php` ab.
+- **Mindestumfang:** `stats.php`, `entries.php` (lesen, anlegen, löschen), `favorite.php`, `gallery.php`,
+  `media.php`, `thumb.php` und die Prüfung des Headers `X-API-Key` (sonst `401`). Upload in Stücken,
+  Papierkorb und Verlauf können zunächst fehlen: Die App fällt auf `images[]` zurück, meldet „Der Server
+  kennt den Papierkorb noch nicht.“ und zeigt im Reiter „Verlauf“ einen Hinweis statt der Diagramme.
+
+Alle Aufrufe mit ihren Antworten stehen in der App unter Einstellungen → „Aufbau der API“ und „Aufbau der
+Datenbank“ (beim Datenspeicher „Server“).
+
 ## Ansicht „Verlauf“ (Diagramme)
 
 Der sechste Reiter zeigt die Messwerte des gewählten Tagebuchs als Kurven
@@ -213,8 +273,8 @@ als Tabelle“ nennt alle.
 `GET <Basis>/api/stats.php?verlauf=6m|1j|alles&diary=<id>` (Schutz wie bei
 allen anderen Aufrufen) und zeichnet, was im JSON steht – in der Reihenfolge
 des Servers, mit dessen Titeln, Namen, Einheiten und Farbrollen (`data-1` …
-`data-6`). Format: „Verlauf-Vertrag“, Version 1 (im Design-Guide,
-`docs/verlauf-vertrag.md`). In der App gibt es keine Bündelung, keine
+`data-6`). Format: „Verlauf-Vertrag“, Version 1
+([`docs/verlauf-vertrag.md`](docs/verlauf-vertrag.md)). In der App gibt es keine Bündelung, keine
 Durchschnitte und keine Zeitzonenlogik; nur die Achsenskala entsteht in der
 Oberfläche. Kommt später ein Diagramm dazu, ändert sich nur der Server. Eine
 unbekannte Diagrammart wird übersprungen; bei einer anderen Vertragsversion
@@ -291,8 +351,9 @@ inhaltlich zurückgewiesene Aktionen fliegen raus und werden einmal gemeldet.
 
 Die Ablage hängt am Zugang (Modus + Server-URL).
 
-**Datenmodell.** Die lokale Tabelle `entries` spiegelt exakt das Modell der
-API (Spaltenordnung wie in der Flutter-App):
+**Datenmodell.** Die lokale Tabelle `entries` (Spaltenordnung wie in der Flutter-App). Der Server legt
+dieselben Angaben anders ab: eine Tabelle je Tagebuch, jedes Feld als eigene Spalte, siehe „Eigenen Server
+einrichten“.
 
 | Spalte | Typ | Bedeutung |
 |---|---|---|
@@ -386,7 +447,7 @@ Der Code ist unter `SWIFT_STRICT_CONCURRENCY=complete` warnungsfrei.
 - `.github/workflows/screenshots.yml` (Push auf `claude/**`, manuell):
   Bildschirmfotos, siehe „Gestaltung“.
 - `.github/workflows/build-ipa.yml` (manuell): unsignierte IPA als
-  GitHub-Release (`v3.5.1-<run>`), zum Sideloading.
+  GitHub-Release (`v3.5.2-<run>`), zum Sideloading.
 - `.github/workflows/upload-app-store.yml` (manuell): signierte IPA nach
   App Store Connect / TestFlight. Benötigt das GitHub Environment
   `app-store` mit denselben sechs Secrets wie im früheren Flutter-Repo:
